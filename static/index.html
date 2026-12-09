@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WarungGraph — memori graf untuk warung (Relate)</title>
+<style>
+  :root { --teal:#0f766e; --ink:#10231f; --muted:#5b6b66; --bg:#f4f7f5; --card:#fff; --line:#dfe8e3; }
+  * { box-sizing:border-box; } body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:var(--teal); color:#fff; padding:18px 20px; }
+  header h1 { margin:0; font-size:22px; } header p { margin:4px 0 0; opacity:.9; font-size:14px; }
+  main { max-width:980px; margin:0 auto; padding:16px; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; margin:14px 0; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; }
+  .card b { font-size:22px; display:block; } .card span { color:var(--muted); font-size:12px; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:14px; }
+  .panel h2 { margin:0 0 8px; font-size:16px; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; }
+  .chip { border:1px solid var(--teal); color:var(--teal); background:#e6f4f1; border-radius:999px; padding:6px 10px; font-size:13px; cursor:pointer; }
+  input, select, button { font:inherit; padding:9px 10px; border-radius:8px; border:1px solid var(--line); }
+  button { background:var(--teal); color:#fff; border:none; cursor:pointer; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; } .row input { flex:1; min-width:180px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; } th,td { text-align:left; padding:7px 6px; border-bottom:1px solid var(--line); }
+  code { background:#eef3f1; padding:2px 5px; border-radius:5px; font-size:12px; word-break:break-all; }
+  .hint { color:var(--muted); font-size:13px; }
+  #graph { width:100%; height:340px; border:1px solid var(--line); border-radius:10px; background:#0d1f1c; }
+  .legend { font-size:12px; color:var(--muted); } .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin:0 3px 0 10px;vertical-align:middle;}
+  footer { color:var(--muted); font-size:12px; padding:0 16px 24px; max-width:980px; margin:0 auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🏪 WarungGraph</h1>
+  <p>Memori graf untuk warung kecil — satu file Relate (<code>data/warung.rl</code>), tanpa server, tanpa API key, tanpa internet.</p>
+</header>
+<main>
+  <div class="cards" id="stats"></div>
+
+  <section class="panel">
+    <h2>❓ Tanya graf-nya (Bahasa Indonesia / English)</h2>
+    <div class="row">
+      <input id="q" placeholder="cth: Supplier lain Gula Pasir untuk Warung Bu Sari?" autocomplete="off">
+      <button onclick="ask()">Tanya</button>
+    </div>
+    <div class="chips" id="presets"></div>
+    <div id="answer"></div>
+  </section>
+
+  <section class="panel">
+    <h2>🕸️ Graf-nya (klik node = nama)</h2>
+    <svg id="graph" viewBox="0 0 900 340"></svg>
+    <p class="legend"><span class="dot" style="background:#f59e0b"></span>Warung <span class="dot" style="background:#14b8a6"></span>Supplier <span class="dot" style="background:#818cf8"></span>Product <span class="dot" style="background:#94a3b8"></span>Category — garis = relasi (BUYS_FROM / SUPPLIES / OWES / STOCKS)</p>
+  </section>
+
+  <section class="panel">
+    <h2>🧾 Catat pembelian utang (tulis ke graf)</h2>
+    <div class="row">
+      <select id="f-warung"></select><select id="f-supplier"></select><select id="f-product"></select>
+      <input id="f-amount" type="number" placeholder="Jumlah Rp (cth 250000)" style="max-width:190px">
+      <input id="f-due" type="date" style="max-width:170px">
+      <button onclick="purchase()">Simpan utang</button>
+    </div>
+    <p class="hint" id="purchase-msg">Ini membuat / menambah edge <code>OWES</code> di file <code>data/warung.rl</code> — jawaban utang langsung berubah.</p>
+  </section>
+</main>
+<footer>WarungGraph — Relate by Neo4j Hackathon. Data demo fiktif (warung/supplier Blora). Semua jawaban dari query Cypher live di Relate embedded, bukan dari LLM. Repo: github.com/edwinibnu97/warunggraph-relate</footer>
+<script>
+const idr = n => 'Rp ' + Number(n||0).toLocaleString('id-ID');
+async function loadStats(){ const s = await (await fetch('/api/stats')).json();
+  document.getElementById('stats').innerHTML = ['warungs|Warung','suppliers|Supplier','products|Produk','relationships|Relasi','total_debt_idr|Total utang'].map(([k,l])=>`<div class="card"><b>${k==='total_debt_idr'?idr(s[k]):s[k]}</b><span>${l}</span></div>`).join(''); }
+async function loadLists(){ const l = await (await fetch('/api/lists')).json();
+  const fill=(id,arr)=>{document.getElementById(id).innerHTML=arr.map(v=>`<option>${v}</option>`).join('');};
+  fill('f-warung',l.warungs); fill('f-supplier',l.suppliers); fill('f-product',l.products);
+  document.getElementById('presets').innerHTML = l.presets.map(p=>`<span class="chip" onclick="document.getElementById('q').value=this.textContent;ask()">${p}</span>`).join(''); }
+async function ask(){ const q=document.getElementById('q').value||'Supplier lain Gula Pasir untuk Warung Bu Sari?';
+  const a = await (await fetch('/api/ask?q='+encodeURIComponent(q))).json();
+  const rows=a.rows||[];
+  const cols = rows.length?Object.keys(rows[0]):[];
+  document.getElementById('answer').innerHTML = `<h3 style="margin:12px 0 4px">${a.title}</h3>
+    <p><code>${a.cypher}</code></p><p class="hint">${a.hint||''}</p>` +
+    (rows.length?`<table><tr>${cols.map(c=>`<th>${c}</th>`).join('')}</tr>${rows.map(r=>`<tr>${cols.map(c=>`<td>${Array.isArray(r[c])?r[c].join(', '):(typeof r[c]==='number'&&/idr|amount|price/.test(c)?idr(r[c]):r[c]??'')}</td>`).join('')}</tr>`).join('')}</table>`:'<p class="hint">Tidak ada hasil — coba pertanyaan preset di atas.</p>');
+  loadStats(); }
+async function drawGraph(){ const g = await (await fetch('/api/graph')).json();
+  const svg=document.getElementById('graph'); const W=900,H=340,cx=W/2,cy=H/2;
+  const color={Warung:'#f59e0b',Supplier:'#14b8a6',Product:'#818cf8',Category:'#94a3b8'};
+  const pos={}; g.nodes.forEach((n,i)=>{ const a=i/g.nodes.length*2*Math.PI; const r=n.label==='Category'?150:(n.label==='Product'?105:140); pos[n.id]=[cx+Math.cos(a)*r*1.9, cy+Math.sin(a)*r*0.85]; });
+  let h='';
+  g.edges.forEach(e=>{ const a=pos[e.from],b=pos[e.to]; if(!a||!b)return; h+=`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#33544d" stroke-width="1"/><text x="${(a[0]+b[0])/2}" y="${(a[1]+b[1])/2}" fill="#7fa39a" font-size="8">${e.type}</text>`; });
+  g.nodes.forEach(n=>{ const [x,y]=pos[n.id]; h+=`<g><circle cx="${x}" cy="${y}" r="13" fill="${color[n.label]||'#888'}"/><text x="${x}" y="${y+26}" fill="#e5f2ee" font-size="10" text-anchor="middle">${n.name.slice(0,22)}</text><title>${n.label}: ${n.name}</title></g>`; });
+  svg.innerHTML=h; }
+async function purchase(){ const body={warung:document.getElementById('f-warung').value,supplier:document.getElementById('f-supplier').value,product:document.getElementById('f-product').value,amount_idr:document.getElementById('f-amount').value,due:document.getElementById('f-due').value};
+  if(!body.amount_idr){document.getElementById('purchase-msg').textContent='Isi jumlah Rp dulu.';return;}
+  const r=await (await fetch('/api/purchase',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+  document.getElementById('purchase-msg').textContent = r.ok?`✅ Tersimpan: ${body.warung} utang ${idr(body.amount_idr)} ke ${body.supplier}. Total utang sekarang ${idr(r.stats.total_debt_idr)}.`:'❌ '+(r.error||'gagal');
+  loadStats(); drawGraph(); }
+loadStats(); loadLists(); drawGraph(); ask();
+document.getElementById('q').addEventListener('keydown',e=>{if(e.key==='Enter')ask();});
+</script>
+</body>
+</html>
